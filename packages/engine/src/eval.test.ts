@@ -14,6 +14,7 @@ import {
   exportBarrelAmbiguous,
   exportBarrelDefault,
   exportBarrelPartlyResolved,
+  exportBarrelReexportOrigin,
   exportBarrelStillProvided,
   exportBarrelUnresolved,
   exportRename,
@@ -94,6 +95,12 @@ const CASES: EvalCase[] = [
     allowedHigh: [],
   },
   {
+    name: "export-barrel-reexport-origin",
+    input: exportBarrelReexportOrigin,
+    expected: [],
+    allowedHigh: [],
+  },
+  {
     name: "api-contracts",
     input: apiContracts,
     expected: ["API_METHOD_001", "API_ROUTE_001"],
@@ -149,6 +156,24 @@ describe("fixture eval", () => {
     const breakages = report.missing.filter((f) => f.ruleId === "EXPORT_BREAKAGE_001");
     expect(breakages).toHaveLength(1);
     expect(breakages[0].evidence[0].path).toBe("app/page.tsx");
+  });
+
+  it("export-barrel-reexport-origin: renaming a binding twice preserves its origin", async () => {
+    const input = exportBarrelReexportOrigin('export { bar as foo } from "./middle";\n');
+    input.files.push({ path: "lib/middle.ts", content: 'export { foo as bar } from "./b";\n' });
+    const report = await analyze(input);
+    expect(report.missing.filter((f) => f.ruleId === "EXPORT_BREAKAGE_001")).toEqual([]);
+    expect(report.unknown).toEqual([]);
+  });
+
+  it.each([
+    ["different bindings in one module", 'export { other as foo } from "./b";', "export const foo = 1, other = 2;"],
+    ["unresolved targets", 'export { foo } from "./generated";', 'export { foo } from "./generated";'],
+    ["a named cycle", 'export { foo } from "./b";', 'export { foo } from "./fwd";'],
+  ])("export-barrel-reexport-origin: keep %s ambiguous", async (_case, forward, source) => {
+    const report = await analyze(exportBarrelReexportOrigin(forward, source));
+    const breakages = report.missing.filter((f) => f.ruleId === "EXPORT_BREAKAGE_001");
+    expect(breakages.map((f) => f.evidence[0].path)).toEqual(["app/page.tsx"]);
   });
 
   it("export-barrel-default: star barrel ignores default while direct default import still fails", async () => {
