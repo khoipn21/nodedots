@@ -167,6 +167,22 @@ describe("fixture eval", () => {
   });
 
   it.each([
+    ["shared", "./origin", []],
+    ["distinct", "./other", ["app/page.tsx"]],
+  ])("export-barrel-reexport-origin: %s default bindings re-exported as foo", async (_case, target, expected) => {
+    const input = exportBarrelReexportOrigin(
+      'export { default as foo } from "./origin";\n',
+      `export { default as foo } from "${target}";\n`,
+    );
+    const content = "export default function greet() { return 'hi'; }\n";
+    input.files.push({ path: "lib/origin.ts", content }, { path: "lib/other.ts", content });
+    const report = await analyze(input);
+    const breakages = report.missing.filter((f) => f.ruleId === "EXPORT_BREAKAGE_001");
+    expect(breakages.map((f) => f.evidence[0].path)).toEqual(expected);
+    expect(report.unknown).toEqual([]);
+  });
+
+  it.each([
     ["different bindings in one module", 'export { other as foo } from "./b";', "export const foo = 1, other = 2;"],
     ["unresolved targets", 'export { foo } from "./generated";', 'export { foo } from "./generated";'],
     ["a named cycle", 'export { foo } from "./b";', 'export { foo } from "./fwd";'],
