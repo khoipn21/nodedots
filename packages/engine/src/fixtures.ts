@@ -418,6 +418,10 @@ export function exportBarrelReexportOrigin(
   );
 }
 
+export function exportBarrelLocalReexportOrigin(): AnalysisInput {
+  return exportBarrelReexportOrigin('import { foo } from "./b";\nexport { foo };\n');
+}
+
 export function apiContracts(): AnalysisInput {
   return toInput(
     [

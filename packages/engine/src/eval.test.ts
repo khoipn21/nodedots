@@ -13,6 +13,7 @@ import {
   exportBarrel,
   exportBarrelAmbiguous,
   exportBarrelDefault,
+  exportBarrelLocalReexportOrigin,
   exportBarrelPartlyResolved,
   exportBarrelReexportOrigin,
   exportBarrelStillProvided,
@@ -101,6 +102,12 @@ const CASES: EvalCase[] = [
     allowedHigh: [],
   },
   {
+    name: "export-barrel-local-reexport-origin",
+    input: exportBarrelLocalReexportOrigin,
+    expected: [],
+    allowedHigh: [],
+  },
+  {
     name: "api-contracts",
     input: apiContracts,
     expected: ["API_METHOD_001", "API_ROUTE_001"],
@@ -158,8 +165,11 @@ describe("fixture eval", () => {
     expect(breakages[0].evidence[0].path).toBe("app/page.tsx");
   });
 
-  it("export-barrel-reexport-origin: renaming a binding twice preserves its origin", async () => {
-    const input = exportBarrelReexportOrigin('export { bar as foo } from "./middle";\n');
+  it.each([
+    ["direct", 'export { bar as foo } from "./middle";\n'],
+    ["local", 'export { renamed as foo };\nimport { bar as renamed } from "./middle";\n'],
+  ])("export-barrel-reexport-origin: renaming through a %s export preserves the origin", async (_case, forward) => {
+    const input = exportBarrelReexportOrigin(forward);
     input.files.push({ path: "lib/middle.ts", content: 'export { foo as bar } from "./b";\n' });
     const report = await analyze(input);
     expect(report.missing.filter((f) => f.ruleId === "EXPORT_BREAKAGE_001")).toEqual([]);
@@ -167,13 +177,12 @@ describe("fixture eval", () => {
   });
 
   it.each([
-    ["shared", "./origin", []],
-    ["distinct", "./other", ["app/page.tsx"]],
-  ])("export-barrel-reexport-origin: %s default bindings re-exported as foo", async (_case, target, expected) => {
-    const input = exportBarrelReexportOrigin(
-      'export { default as foo } from "./origin";\n',
-      `export { default as foo } from "${target}";\n`,
-    );
+    ["shared", 'export { default as foo } from "./origin";', []],
+    ["distinct", 'export { default as foo } from "./other";', ["app/page.tsx"]],
+    ["shared imported", 'import foo from "./origin"; export { foo };', []],
+    ["distinct imported", 'import foo from "./other"; export { foo };', ["app/page.tsx"]],
+  ])("export-barrel-reexport-origin: %s default bindings re-exported as foo", async (_case, forward, expected) => {
+    const input = exportBarrelReexportOrigin(forward, 'export { default as foo } from "./origin";\n');
     const content = "export default function greet() { return 'hi'; }\n";
     input.files.push({ path: "lib/origin.ts", content }, { path: "lib/other.ts", content });
     const report = await analyze(input);
@@ -186,6 +195,17 @@ describe("fixture eval", () => {
     ["different bindings in one module", 'export { other as foo } from "./b";', "export const foo = 1, other = 2;"],
     ["unresolved targets", 'export { foo } from "./generated";', 'export { foo } from "./generated";'],
     ["a named cycle", 'export { foo } from "./b";', 'export { foo } from "./fwd";'],
+    [
+      "a different imported binding",
+      'import { other } from "./b"; export { other as foo };',
+      "export const foo = 1, other = 2;",
+    ],
+    [
+      "unresolved imports",
+      'import { foo } from "./generated"; export { foo };',
+      'import { foo } from "./generated"; export { foo };',
+    ],
+    ["an import cycle", 'import { foo } from "./b"; export { foo };', 'import { foo } from "./fwd"; export { foo };'],
   ])("export-barrel-reexport-origin: keep %s ambiguous", async (_case, forward, source) => {
     const report = await analyze(exportBarrelReexportOrigin(forward, source));
     const breakages = report.missing.filter((f) => f.ruleId === "EXPORT_BREAKAGE_001");
